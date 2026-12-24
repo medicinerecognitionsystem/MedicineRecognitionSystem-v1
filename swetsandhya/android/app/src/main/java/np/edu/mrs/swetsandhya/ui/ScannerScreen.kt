@@ -18,15 +18,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -60,6 +68,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -70,6 +79,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import np.edu.mrs.swetsandhya.R
 import np.edu.mrs.swetsandhya.data.Photo
+import np.edu.mrs.swetsandhya.data.ServerAddress
 import np.edu.mrs.swetsandhya.data.spokenSentences
 
 private sealed interface CameraStatus {
@@ -83,7 +93,11 @@ private sealed interface CameraStatus {
  * opening the app puts you in the viewfinder.
  */
 @Composable
-fun ScannerScreen(viewModel: ScannerViewModel = viewModel { ScannerViewModel() }) {
+fun ScannerScreen(
+    viewModel: ScannerViewModel = viewModel {
+        ScannerViewModel(ServerAddress(checkNotNull(this[APPLICATION_KEY])))
+    },
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
@@ -95,6 +109,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = viewModel { ScannerViewModel() }
     var status by remember { mutableStateOf<CameraStatus>(CameraStatus.Starting) }
     var hasPermission by remember { mutableStateOf(context.hasCameraPermission()) }
     var hasAsked by rememberSaveable { mutableStateOf(false) }
+    var isEditingServer by rememberSaveable { mutableStateOf(false) }
 
     val permissionRequest = rememberLauncherForActivityResult(RequestPermission()) { granted ->
         hasPermission = granted
@@ -149,11 +164,19 @@ fun ScannerScreen(viewModel: ScannerViewModel = viewModel { ScannerViewModel() }
     val problem = (status as? CameraStatus.Unavailable)?.problem
     val photo by rememberPreview(done?.photo)
 
+    // Not the keyboard, which only the address sheet has to make room for.
+    val screenInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     Column(
-        modifier = Modifier.fillMaxSize().background(Dusk).safeDrawingPadding(),
+        modifier = Modifier.fillMaxSize().background(Dusk).windowInsetsPadding(screenInsets),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Wordmark(Modifier.padding(start = 20.dp, top = 12.dp))
+        Row(
+            modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Wordmark(Modifier.weight(1f))
+            ServerButton(onClick = { isEditingServer = true })
+        }
 
         // Edge to edge with square corners, like the system camera.
         val backdrop =
@@ -192,6 +215,14 @@ fun ScannerScreen(viewModel: ScannerViewModel = viewModel { ScannerViewModel() }
         }
     }
 
+    if (isEditingServer) {
+        ServerSheet(
+            typed = viewModel.address,
+            onSave = viewModel::saveAddress,
+            onClose = { isEditingServer = false },
+        )
+    }
+
     if (done != null) {
         ResultSheet(
             result = done.result,
@@ -223,6 +254,21 @@ private fun Wordmark(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+@Composable
+private fun ServerButton(onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        // 48 dp to touch, but only as tall as the mark in the layout, so the
+        // header does not grow.
+        modifier = Modifier.height(28.dp).requiredSize(48.dp),
+        colors = IconButtonDefaults.iconButtonColors(
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    ) {
+        Icon(painterResource(R.drawable.ic_menu), "Update address")
     }
 }
 

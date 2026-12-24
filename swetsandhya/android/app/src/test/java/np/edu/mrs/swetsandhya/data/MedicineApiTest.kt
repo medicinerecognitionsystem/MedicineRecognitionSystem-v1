@@ -46,7 +46,9 @@ class MedicineApiTest {
             val head = StringBuilder()
             while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
             requestHead = head.toString()
-            val length = Regex("(?i)content-length: (\\d+)").find(head)!!.groupValues[1].toInt()
+            // A GET has no body.
+            val length =
+                Regex("(?i)content-length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
             requestBody = input.readNBytes(length)
             respond(socket)
         }
@@ -119,6 +121,17 @@ class MedicineApiTest {
         val error = assertThrows(ScanException::class.java) { MedicineApi(baseUrl).identify(photo) }
 
         assertTrue(error.message.contains("Can't reach the server"))
+    }
+
+    @Test
+    fun `any HTTP answer counts as reached`() {
+        val worker = answer(404, "")
+        assertTrue(MedicineApi(baseUrl).isReachable())
+        worker.join(5_000)
+        assertTrue(requestHead.startsWith("GET / "))
+
+        server.close()
+        assertFalse(MedicineApi(baseUrl).isReachable())
     }
 
     @Test

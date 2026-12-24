@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,11 +13,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import np.edu.mrs.swetsandhya.BuildConfig
 import np.edu.mrs.swetsandhya.data.MedicineApi
 import np.edu.mrs.swetsandhya.data.Photo
 import np.edu.mrs.swetsandhya.data.ScanException
 import np.edu.mrs.swetsandhya.data.ScanResult
+import np.edu.mrs.swetsandhya.data.ServerAddress
 
 sealed interface ScanState {
     data object Idle : ScanState
@@ -32,7 +33,10 @@ sealed interface ScanState {
  * to whatever the camera was already showing.
  */
 class ScannerViewModel(
-    private val identify: (Photo) -> ScanResult = MedicineApi(BuildConfig.MRS_BASE_URL)::identify,
+    private val server: ServerAddress,
+    private val identify: (baseUrl: String, photo: Photo) -> ScanResult =
+        { baseUrl, photo -> MedicineApi(baseUrl).identify(photo) },
+    private val isReachable: (baseUrl: String) -> Boolean = { MedicineApi(it).isReachable() },
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
@@ -46,11 +50,13 @@ class ScannerViewModel(
     fun scan(read: suspend () -> ByteArray) {
         if (_state.value == ScanState.Scanning) return
         _state.value = ScanState.Scanning
+        // Read once per scan: a running scan keeps its address.
+        val baseUrl = server.baseUrl
 
         viewModelScope.launch {
             _state.value = try {
                 val photo = withContext(io) { Photo.from(read()) }
-                ScanState.Done(withContext(io) { identify(photo) }, photo)
+                ScanState.Done(withContext(io) { identify(baseUrl, photo) }, photo)
             } catch (error: ScanException) {
                 _messages.send(error.message)
                 ScanState.Idle
@@ -62,6 +68,30 @@ class ScannerViewModel(
                 ScanState.Idle
             }
         }
+    }
+
+    /** The server address as typed, or empty for the built-in one. */
+    val address: String
+        get() = server.typed
+
+    private var check: Job? = null
+
+    /** Uses [text] from the next scan on and checks it. Returns false if it is not an address. */
+    fun saveAddress(text: String): Boolean {
+        if (!server.save(text)) return false
+        val baseUrl = server.baseUrl
+        // Only the last address matters.
+        check?.cancel()
+        check = viewModelScope.launch {
+            _messages.send(
+                if (withContext(io) { isReachable(baseUrl) }) {
+                    "Connected to the server"
+                } else {
+                    "Can't reach the server. Check the address and Wi-Fi"
+                },
+            )
+        }
+        return true
     }
 
     private var lastShown: ScanState? = null

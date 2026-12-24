@@ -13,9 +13,13 @@ import np.edu.mrs.swetsandhya.data.Medicine
 import np.edu.mrs.swetsandhya.data.Photo
 import np.edu.mrs.swetsandhya.data.ScanException
 import np.edu.mrs.swetsandhya.data.ScanResult
+import np.edu.mrs.swetsandhya.data.ServerAddress
+import np.edu.mrs.swetsandhya.data.inMemoryPreferences
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -31,7 +35,11 @@ class ScannerViewModelTest {
     @After
     fun resetMain() = Dispatchers.resetMain()
 
-    private fun viewModel(identify: (Photo) -> ScanResult) = ScannerViewModel(identify, dispatcher)
+    private fun viewModel(identify: (Photo) -> ScanResult) = ScannerViewModel(
+        ServerAddress(inMemoryPreferences()),
+        identify = { _, photo -> identify(photo) },
+        io = dispatcher,
+    )
 
     @Test
     fun `a scan shows its result, and scan again clears it`() = runTest(dispatcher) {
@@ -79,5 +87,49 @@ class ScannerViewModelTest {
         advanceUntilIdle()
         assertEquals("Couldn't take the photo", viewModel.messages.first())
         assertEquals(ScanState.Idle, viewModel.state.value)
+    }
+
+    @Test
+    fun `a new address is used from the next scan`() = runTest(dispatcher) {
+        val used = mutableListOf<String>()
+        val viewModel = ScannerViewModel(
+            ServerAddress(inMemoryPreferences()),
+            identify = { baseUrl, _ -> used += baseUrl; result },
+            isReachable = { true },
+            io = dispatcher,
+        )
+        viewModel.saveAddress("192.168.1.5")
+
+        // Saved while the scan is still reading its photo.
+        viewModel.scan { viewModel.saveAddress("192.168.1.6:8001"); jpeg }
+        advanceUntilIdle()
+        viewModel.scanAgain()
+        viewModel.scan { jpeg }
+        advanceUntilIdle()
+
+        assertEquals(listOf("http://192.168.1.5:8000", "http://192.168.1.6:8001"), used)
+    }
+
+    @Test
+    fun `saving an address checks it, and a bad one is refused`() = runTest(dispatcher) {
+        val checked = mutableListOf<String>()
+        val viewModel = ScannerViewModel(
+            ServerAddress(inMemoryPreferences()),
+            isReachable = { checked += it; it == "http://192.168.1.5:8000" },
+            io = dispatcher,
+        )
+
+        assertTrue(viewModel.saveAddress("192.168.1.5"))
+        assertEquals("Connected to the server", viewModel.messages.first())
+
+        assertFalse(viewModel.saveAddress("laptop"))
+        assertEquals("192.168.1.5", viewModel.address)
+
+        assertTrue(viewModel.saveAddress("192.168.1.6"))
+        assertEquals(
+            "Can't reach the server. Check the address and Wi-Fi",
+            viewModel.messages.first(),
+        )
+        assertEquals(listOf("http://192.168.1.5:8000", "http://192.168.1.6:8000"), checked)
     }
 }

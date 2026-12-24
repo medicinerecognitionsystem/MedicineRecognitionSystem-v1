@@ -139,10 +139,12 @@ fun PickPhotoBar(onPickPhoto: () -> Unit, modifier: Modifier = Modifier) {
 
 /** The full-width action of a screen or sheet. */
 @Composable
-fun PrimaryButton(text: String, icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun PrimaryButton(text: String, icon: Int?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(onClick = onClick, modifier = modifier.fillMaxWidth().height(56.dp)) {
-        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(10.dp))
+        if (icon != null) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+        }
         Text(text, style = MaterialTheme.typography.titleMedium)
     }
 }
