@@ -6,18 +6,11 @@ avoid it.
 A FastAPI backend runs OCR over the image, matches the extracted text against
 the FDA's NDC generic-name list using a custom Levenshtein implementation, and
 looks the result up in the openFDA label database. Two front ends talk to it:
-the web page in `static/`, and **SwetSandhya**, the phone app in
-`swetsandhya/`, written natively for Android (Kotlin) and iOS (Swift).
+the web page in `static/`, and **MedRec**, the Android app in `medrec/`, written in
+Java.
 
-This is v1. The earlier Django implementation is v0.
-
-The versions share one front end and differ in name and icon:
-
-| | v0 (Django) | v1 (FastAPI) |
-| --- | --- | --- |
-| Web page | Medicine Recognition System | RxIntel |
-| Phone apps | MedRec (Java) | SwetSandhya (Kotlin, Swift) |
-| Icon | a capsule | a medicine bottle under a magnifying glass |
+This is v1. The earlier Django implementation is v0. From v0 to v1 only the backend
+changed: the web page and the app are v0's, with the same name, icon and screens.
 
 ---
 
@@ -53,9 +46,8 @@ change still outstanding — see [Known gaps](#known-gaps).
   `src/clevenshtein/levenshtein.c` if one is present and falls back to pure
   Python if not.
 - An internet connection, for the openFDA API.
-- Only to build the mobile apps: **JDK 17 and the Android SDK** for Android, a
-  **Mac with Xcode 16+** for iOS. See
-  [swetsandhya/README.md](swetsandhya/README.md).
+- Only to build the Android app: **JDK 17 and the Android SDK**. See
+  [medrec/README.md](medrec/README.md).
 
 ### Why 3.14 does not work
 
@@ -201,8 +193,8 @@ dataset/                 The NDC export, its extractor, and sample photographs
 tools/                   One-off and maintenance scripts
 tests/                   The test suite
 docs/                    Design notes
-static/                  The web page, RxIntel
-swetsandhya/             The native mobile apps: android/ and ios/
+static/                  The web page
+medrec/                  MedRec, the Android app
 MRS/                     Runtime data: models, media, cache, temp, database
 ```
 
@@ -229,8 +221,9 @@ Node 22 or later and nothing else:
 node --test tests/label.test.mjs
 ```
 
-`app.css`, `app.js`, `label.js` and `speaker.js` are byte for byte the same in both
-versions. Change one, and copy it to the other.
+The files in `static/` are byte for byte those of v0, except `home.html`: there, v0's
+Django tags are replaced by plain paths, and the CSRF token is left out. `medrec/` differs
+from v0's only in its README. Change one version, and copy it to the other.
 
 Two areas are worth knowing about before you change them.
 
@@ -280,7 +273,8 @@ old format; run it once if you have a cache predating this change.
 - **The similarity threshold is exclusive**, so a score of exactly 75 is
   rejected. Left as it was.
 - **An openFDA outage can still cost ten seconds** per photo. The medicine is
-  shown anyway, and the page says that the label service can't be reached.
+  shown anyway, with "No label details". The API says why, in `medicines[].labelStatus`,
+  but the page and the app do not show it.
 
 ### Behavioural changes made previously, kept here for the record
 

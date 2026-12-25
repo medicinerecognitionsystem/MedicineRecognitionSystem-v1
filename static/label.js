@@ -10,7 +10,7 @@ const LEADING_DO_NOT_USE = /^\s*do not use\b[\s:]*/i;
  * One entry per medicine. The answer is three parallel fields: joined names and
  * two lists. A short, missing or wrongly-typed field leaves a blank section.
  */
-export function medicinesIn({ genericName, purpose, do_not_use: doNotUse, medicines } = {}) {
+export function medicinesIn({ genericName, purpose, do_not_use: doNotUse } = {}) {
   const names = (typeof genericName === "string" ? genericName : "")
     .split(",")
     .map((name) => name.trim())
@@ -19,19 +19,14 @@ export function medicinesIn({ genericName, purpose, do_not_use: doNotUse, medici
   const warnings = strings(doNotUse);
   // Whichever field describes the most medicines, so nothing sent is lost.
   const count = Math.max(names.length, purposes.length, warnings.length);
-  const lookups = Array.isArray(medicines) ? medicines : [];
 
   return Array.from({ length: count }, (_, i) => ({
     name: names[i] ?? "",
     purpose: purposes[i] ?? "",
     warning: warnings[i] ?? "",
-    noDetails:
-      lookups[i]?.labelStatus === "unreachable"
-        ? "Can't reach the label service. Try again later"
-        : "No label details",
   }))
     .filter(({ name, purpose, warning }) => name || purpose || warning)
-    .map(({ name, purpose, warning, noDetails }) => {
+    .map(({ name, purpose, warning }) => {
       const rest = LEADING_DO_NOT_USE.test(warning)
         ? capitalised(warning.replace(LEADING_DO_NOT_USE, ""))
         : "";
@@ -41,7 +36,6 @@ export function medicinesIn({ genericName, purpose, do_not_use: doNotUse, medici
         // The title says it, so the text need not repeat it.
         warningTitle: rest ? "Do not use" : "Warning",
         warning: rest || warning,
-        noDetails,
       };
     });
 }
@@ -99,12 +93,7 @@ function describe(medicine, name) {
     const subject = medicine.purpose || !name ? "it" : name;
     sentences.push(...spokenWarning(medicine, subject).split(/(?<=[a-z)][.!?])\s+/).map(capitalised));
   }
-  if (sentences.length) return sentences;
-  return [
-    medicine.noDetails?.startsWith("Can't")
-      ? `The label details for ${name ?? "it"} can't be reached right now.`
-      : `There are no label details for ${name ?? "it"}.`,
-  ];
+  return sentences.length ? sentences : [`There are no label details for ${name ?? "it"}.`];
 }
 
 function spokenPurpose(purpose, name) {

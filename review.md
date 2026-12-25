@@ -165,3 +165,10 @@ On this machine both were then copied from v0 into `MRS/`, and the list expanded
 with `tools/expand_name_list.py`. The models were then committed through Git LFS,
 at the author's word, and so was the name list. The rest of `MRS/database/` is
 still ignored. A fresh clone can scan once its Python packages are installed.
+
+## v0's page and app, 2026-12-25
+
+At the author's request, v0 to v1 is now a change of backend only. v1 has v0's web page
+(`static/`) and v0's Android app, MedRec (`medrec/`). `swetsandhya/`, with the Kotlin and iOS
+apps, and the RxIntel page are gone from here; v2 has its own. What is said above about
+them describes earlier states. The server did not change.

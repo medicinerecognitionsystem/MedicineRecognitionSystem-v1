@@ -24,7 +24,6 @@ test("the label's own headings move out of the text", () => {
       warningTitle: "Do not use",
       warning:
         "If you have ever had an allergic reaction to any other pain reliever/fever reducer right before or after heart surgery",
-      noDetails: "No label details",
     },
   ]);
   for (const text of ["Liver warning: contains acetaminophen", "Do not use"]) {
@@ -105,19 +104,5 @@ test("other purposes and warnings still read as English", () => {
   assert.deepEqual(sayWarning("Liver damage may occur"), [
     "However, the label has this warning.",
     "Liver damage may occur.",
-  ]);
-});
-
-test("an unreachable label service is not reported as a missing label", () => {
-  const answer = {
-    genericName: "Ibuprofen",
-    purpose: [""],
-    do_not_use: [""],
-    medicines: [{ labelStatus: "unreachable" }],
-  };
-  assert.equal(medicinesIn(answer)[0].noDetails, "Can't reach the label service. Try again later");
-  assert.deepEqual(say(answer), [
-    "The medicine you scanned is Ibuprofen.",
-    "The label details for it can't be reached right now.",
   ]);
 });
