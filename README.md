@@ -1,75 +1,29 @@
-# Medicine Recognition System
+# Medicine Recognition System v1
 
-Photograph a medicine packet; get back what the medicine is for and who should
-avoid it.
+Take a photo of a medicine packet to see what the medicine is for and who should avoid it.
 
-A FastAPI backend runs OCR over the image, matches the extracted text against
-the FDA's NDC generic-name list using a custom Levenshtein implementation, and
-looks the result up in the openFDA label database. Two front ends talk to it:
-the web page in `static/`, and **MedRec**, the Android app in `medrec/`, written in
-Java.
+This is the second version. The server was rewritten with FastAPI and our own name matching. The web page
+and the Android app, [MedRec](medrec/README.md), are the same as in [v0](https://github.com/medicinerecognitionsystem/MedicineRecognitionSystem-v0).
 
-This is v1. The earlier Django implementation is v0. From v0 to v1 only the backend
-changed: the web page and the app are v0's, with the same name, icon and screens.
+On our 143 test photos, v1 named every medicine correctly in 51 (36%), the same as v0.
+[v2](https://github.com/medicinerecognitionsystem/MedicineRecognitionSystem-v2) raised that to 136 (95%). The [website](https://medicinerecognitionsystem.github.io) compares
+all the versions. These figures are provisional,
+because no person has checked the correct answers yet.
 
----
-
-## Read this before using it on a real medicine
-
-**This tells you what a medicine probably is. It does not tell you what to
-take.** Every step in the chain can be wrong, and none of them announces it:
-
-- **OCR misreads packaging.** Foil, curved surfaces, small print and glare all
-  produce wrong characters.
-- **The matcher is fuzzy by design.** It finds the closest name above a
-  similarity threshold. "Closest" is not "correct", and drug names are full of
-  near-neighbours — a wrong match between two real drugs is the dangerous
-  failure, and it looks exactly like a right one.
-- **The label may not be the one in your hand.** openFDA describes US products.
-  The same generic name is sold elsewhere in different strengths and
-  combinations.
-
-So: **always verify against the packaging before acting on anything this
-returns.** It is a reading aid, not a source of medical advice, and it is not a
-substitute for a pharmacist.
-
-That framing is the reason the API returns a generic name rather than a dosage,
-and it is why adding a "confidence" figure to the response is the highest-value
-change still outstanding — see [Known gaps](#known-gaps).
-
----
+**This is not medical advice.** The program can misread a packet or pick the wrong name, and a wrong
+answer looks just like a right one. The label information is for US products, which may differ from
+yours. Always read the packet, and ask a pharmacist or doctor if you are unsure.
 
 ## Requirements
 
-- **Python 3.10 – 3.13.** Developed against 3.12. **Not 3.14** — see below.
-- A **C compiler** (`cl`, `gcc` or `clang`), optional. Setup compiles
-  `src/clevenshtein/levenshtein.c` if one is present and falls back to pure
-  Python if not.
-- An internet connection, for the openFDA API.
-- Only to build the Android app: **JDK 17 and the Android SDK**. See
-  [medrec/README.md](medrec/README.md).
+- **Python 3.10 to 3.13.** On 3.14 the installation fails with a long C++ error, because some of the
+  libraries have no builds for it. If that happens, install 3.12, delete `.venv` and run setup again.
+- **Git LFS**, for the EasyOCR models.
+- An internet connection, for openFDA.
+- Optional: a **C compiler** (`cl`, `gcc` or `clang`), which makes the name matching faster.
+- For the Android app: **JDK 17 and the Android SDK**.
 
-### Why 3.14 does not work
-
-`easyocr` needs `scikit-image` and `torch`, and neither publishes wheels for
-3.14 yet. pip falls back to building `scikit-image` from source, that build runs
-`pythran`, and pythran's headers need `/std:c++17` while the build passes
-`/std:c++14`. You get several thousand lines of MSVC template errors ending in:
-
-```
-error C7518: fold expressions require at least '/std:c++17'
-...
-error: metadata-generation-failed
-```
-
-Nothing in that output mentions the Python version, which is why `setup.bat` and
-`setup.sh` check the interpreter first and stop with one line instead. If you
-have already hit it: install 3.12, delete `.venv`, run setup again. There is
-nothing to repair in the project.
-
----
-
-## Getting it running
+## Running it
 
 ```bash
 git clone https://github.com/medicinerecognitionsystem/MedicineRecognitionSystem-v1
@@ -91,9 +45,9 @@ python -m src.clevenshtein.build     # compile the C kernel; optional
 python main.py
 ```
 
-The compile step is optional; `main.py` also attempts it at startup, and the
-pure-Python implementation is used if no compiler is found. To see which is
-live:
+The first scan takes about half a minute, because the EasyOCR models have to load.
+
+To see whether the C or the Python matching is in use:
 
 ```bash
 python -c "from src.Levenshtein import backend_report; print(backend_report())"
@@ -101,27 +55,20 @@ python -c "from src.Levenshtein import backend_report; print(backend_report())"
 
 ### Data files
 
-The first two come with the repository, and scanning does not work without them.
-
 | Path | What it is | How to get it |
 |---|---|---|
-| `MRS/model/*.pth` | EasyOCR detection and recognition models | In the repository through Git LFS, about 100 MB. If they are missing, run `git lfs pull` |
-| `MRS/database/ndc_generic-names.txt` | The 22,261 names the matcher searches | In the repository |
-| `dataset/drug-ndc.json` | The raw NDC export, needed only to rebuild the name list | Download, below |
-| `logs/application.log` | Application log | Created on first run |
+| `MRS/model/*.pth` | EasyOCR's models | In the repository through Git LFS, about 100 MB. If they are missing, run `git lfs pull` |
+| `MRS/database/ndc_generic-names.txt` | The 22,261 names it searches | In the repository |
+| `dataset/drug-ndc.json` | The FDA's NDC data, only needed to rebuild the name list | Download it as below |
 
-The first scan loads the EasyOCR models and takes around half a minute, so run
-one before demonstrating this rather than during it.
+### Rebuilding the name list
 
-To rebuild the name list from newer FDA data, download the export first. The NDC
-Directory is published by openFDA as a single zipped JSON file:
+Download the NDC data from openFDA:
 
 ```bash
 mkdir -p dataset MRS/database
 
-# The manifest names the current URL for every openFDA dataset. Read it rather
-# than hardcoding a URL: large datasets are split into numbered parts and the
-# count changes. NDC is currently one part.
+# Prints the current download address. If it differs from the one below, use it.
 curl -s https://api.fda.gov/download.json \
   | python -c "import json,sys; print(json.load(sys.stdin)['results']['drug']['ndc']['partitions'][0]['file'])"
 
@@ -138,14 +85,10 @@ python dataset/generic_name-extractor.py   # -> MRS/database/ndc_generic-names.t
 python tools/expand_name_list.py           # adds paracetamol, adrenaline, ...
 ```
 
-**The second step is not optional if you scan packaging sold outside the US.**
-The NDC list is US-only, so it contains "acetaminophen" and not "paracetamol".
-See [docs/matching.md](docs/matching.md). Both scripts are idempotent; re-run
-both, in order, after a fresh export.
+Run both scripts, in that order. The FDA list has only US names, and the second script adds
+international ones such as paracetamol.
 
----
-
-## How it fits together
+## How it works
 
 ```
 POST /api/upload  (routes/api.py)
@@ -166,19 +109,12 @@ POST /api/upload  (routes/api.py)
   JSON: genericName, purpose, do_not_use
 ```
 
-Three dependencies were deliberately removed and reimplemented: the fuzzy
-matcher (`thefuzz`), the ORM (`SQLAlchemy`) and the HTTP client (`requests`).
-The reasoning, the measurements and the trade-offs are in:
+We wrote three parts ourselves instead of using a library: the name matching (`thefuzz`), the database
+layer (`SQLAlchemy`) and the HTTP client (`requests`). The details are in:
 
-- **[docs/levenshtein.md](docs/levenshtein.md)** — the three implementations,
-  the compiled kernel, why ctypes rather than a CPython extension, benchmarks,
-  and why threading is off by default.
-- **[docs/matching.md](docs/matching.md)** — how the scan is made fast, what was
-  measured and rejected, and the synonym resolver for regional drug names.
-- **[docs/internals.md](docs/internals.md)** — the database layer, the HTTP
-  client, and the custom-implementation rationale.
-
----
+- [docs/levenshtein.md](docs/levenshtein.md): the edit distance code in Python and C, with benchmarks
+- [docs/matching.md](docs/matching.md): how names are matched, and how regional names are handled
+- [docs/internals.md](docs/internals.md): the database layer and the HTTP client
 
 ## Layout
 
@@ -198,11 +134,6 @@ medrec/                  MedRec, the Android app
 MRS/                     Runtime data: models, media, cache, temp, database
 ```
 
-`dataset/` was called `test/` until 2026-09-05, one letter from `tests/` and
-meaning something entirely different.
-
----
-
 ## Testing
 
 ```bash
@@ -210,99 +141,42 @@ pytest                        # everything
 pytest tests/test_uploads.py  # one file
 ```
 
-433 tests. EasyOCR is never loaded: the reader is behind a lazy property and
-each test injects a fake, so the suite runs in seconds without a model or a
-network.
+The 433 tests need no network and no OCR models. The edit distance tests run twice, for the C code and
+the Python code.
 
-The page has its own tests, for how label text is shown and spoken. They need
-Node 22 or later and nothing else:
+The web page has its own tests, which need Node 22 or later:
 
 ```bash
 node --test tests/label.test.mjs
 ```
 
-The files in `static/` are byte for byte those of v0, except `home.html`: there, v0's
-Django tags are replaced by plain paths, and the CSRF token is left out. `medrec/` differs
-from v0's only in its README. Change one version, and copy it to the other.
+The files in `static/` are the same as v0's, except that `home.html` has no Django tags. The app differs only
+in its README. If you change them here, copy the change to v0.
 
-Two areas are worth knowing about before you change them.
+## Security
 
-**The upload tests are the security boundary.** `tests/test_uploads.py` covers
-the rules and `tests/test_upload_endpoint.py` proves the endpoint applies them.
-Eight of those endpoint tests fail against the pre-2026-09-05 handler, which is
-the point of them.
+- **File names:** an upload is stored under a generated name, never the one that was sent, so it cannot be
+  written outside its folder.
+- **File types:** both the extension and the first bytes of the file must match an allowed image format.
+- **OCR cache:** it holds JSON. Older versions stored Python code there and ran it with `eval()`. If you have
+  such a cache, convert it once with `tools/convert_ocr_cache.py`.
 
-**The Levenshtein tests run twice.** Once against the C kernel and once against
-the pure-Python implementation, because the whole argument for the kernel is
-that it is indistinguishable except in speed.
-
----
-
-## Security notes
-
-**The stored filename never comes from the request.** `photo.filename` is chosen
-by the caller, and joining it onto a directory does not confine it: a relative
-name walks up, and `pathlib` discards the base entirely when the right-hand side
-is absolute, so `Path("MRS/temp") / "C:/inetpub/wwwroot/x.png"` *is* that
-absolute path. Uploads are validated and then stored under a generated name.
-See `utils/helper/uploads.py`.
-
-**Uploads are checked on two axes.** The extension must be on the allowlist and
-the file's leading bytes must identify it as that format. Either check alone is
-bypassable in one direction.
-
-**The OCR cache is data, not code.** It holds JSON. It previously held `repr()`
-of the OCR result and was read back with `eval()`, so anything able to write
-into `MRS/cache/` could run code in the server process — and the upload path
-above was exactly such a way. `tools/convert_ocr_cache.py` converts files in the
-old format; run it once if you have a cache predating this change.
-
----
+`tests/test_uploads.py` and `tests/test_upload_endpoint.py` cover the upload rules.
 
 ## Known gaps
 
-- **No confidence score in the response.** The API returns a name as though it
-  were certain. The matcher knows how close the match was and should say so, and
-  the front ends should show it. This is the most valuable thing still missing,
-  for the reasons at the top of this file.
-- **No rate limiting.** OCR is expensive and the endpoint is unauthenticated.
-- **`FDAClient._replace_generic_name` has branches that cannot run.**
-  `_parse_response` lowercases its values first, so only the lowercase case
-  fires. The others are documented as deliberate defensive code; they are
-  untested by construction.
-- **The similarity threshold is exclusive**, so a score of exactly 75 is
-  rejected. Left as it was.
-- **An openFDA outage can still cost ten seconds** per photo. The medicine is
-  shown anyway, with "No label details". The API says why, in `medicines[].labelStatus`,
-  but the page and the app do not show it.
-
-### Behavioural changes made previously, kept here for the record
-
-- `identify_drugs` de-duplicates by default; packaging repeats the drug name and
-  the response used to read "Ibuprofen, Ibuprofen". Pass `deduplicate=False` for
-  the old behaviour.
-- `MedicineDatabase` no longer leaks its database session. It called
-  `next(self.get_db())`, starting a generator it never finished, so
-  `finally: db.close()` ran whenever that generator was collected. SQLAlchemy
-  tolerated it; raw `sqlite3` did not.
-- Saving a medicine is one atomic statement.
-- Regional drug names are handled by `SynonymResolver` rather than an
-  `if generic_name.lower() == "paracetamol"` in `FDAClient`.
-- `setup.bat` no longer regenerates the package `__init__.py` files. It used to
-  overwrite them on every run with a version importing a module that does not
-  exist, so a fresh clone could not start and the failure looked like a broken
-  checkout.
-- The openFDA URL percent-encodes the drug name. `requests` did that silently;
-  `urllib` does not, so multi-word names produced a malformed URL.
-
----
+- **The answer does not say how sure it is.** The matching knows how close a name was, but neither the API nor
+  the page shows it.
+- **There is no sign-in and no rate limit,** and each scan takes a lot of processing.
+- **When openFDA is down, a scan can take ten seconds longer.** The medicine is shown with "No label
+  details". The API gives the reason in `medicines[].labelStatus`, but the page and the app do not show it.
+- **A score of exactly 75 is rejected,** because a match must be above the threshold.
 
 ## License
 
-Free for personal, non-commercial use. You may use, study and modify this
-software for yourself, but you may not use it commercially, and you may not
-share or publish it, in its original form or modified. See [LICENSE](LICENSE)
-for the full terms.
+Free for personal, non-commercial use. You may use, study and modify the software for
+yourself. You may not use it commercially, or share or publish it, modified or not. The full
+terms are in [LICENSE](LICENSE).
 
 ## Contributors
 
